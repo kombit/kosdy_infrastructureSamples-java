@@ -70,7 +70,7 @@
 
     <!-- TODO: Make a client like this for each port (change name and applies-to). Name must in the form "{namespace}portname" -->
     <jaxws:client name="{http://stoettesystemerne.dk/sagsogdokumentindeks}SagDokumentIndeks"
-                  createdFromAPI="true">
+                      createdFromAPI="true">
         <jaxws:properties>
             <entry key="security.sts.applies-to" value="http://entityid.kombit.dk/service/sdi/sagdokumentindeks/6"/>
         </jaxws:properties>
