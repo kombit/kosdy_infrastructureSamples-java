@@ -49,6 +49,15 @@ import dk.stoettesystemerne.sagsogdokumentindeks.SagDokumentIndeksPortType;
 import dk.stoettesystemerne.sagsogdokumentindeks.SagDokumentIndeksService6;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.apache.cxf.endpoint.Client;
+import org.apache.cxf.frontend.ClientProxy;
+import org.apache.cxf.transport.http.HTTPConduit;
+import org.apache.cxf.transports.http.configuration.HTTPClientPolicy;
+import org.apache.cxf.ext.logging.LoggingInInterceptor;
+import org.apache.cxf.ext.logging.LoggingOutInterceptor;
+import org.apache.cxf.message.Message;
+import org.apache.cxf.phase.AbstractPhaseInterceptor;
+import org.apache.cxf.phase.Phase;
 
 /**
  * Class for handling requests to SagDokumentIndeks
@@ -59,12 +68,11 @@ public class SagDokumentIndeks {
 
     private final SagDokumentIndeksPortType sagDokumentIndeksPort;
 
-    public SagDokumentIndeks() {
-        sagDokumentIndeksPort = new SagDokumentIndeksService6().getSagDokumentIndeks();
-        BindingProvider bindingProvider = (BindingProvider) sagDokumentIndeksPort;
-        bindingProvider.getRequestContext().put(BindingProvider.ENDPOINT_ADDRESS_PROPERTY, ClientProperties.getInstance().getSagdokumentIndeksEndpointUrl());
-
-    }
+public SagDokumentIndeks() {
+    sagDokumentIndeksPort = new SagDokumentIndeksService6().getSagDokumentIndeks();
+    BindingProvider bindingProvider = (BindingProvider) sagDokumentIndeksPort;
+    bindingProvider.getRequestContext().put(BindingProvider.ENDPOINT_ADDRESS_PROPERTY, ClientProperties.getInstance().getSagdokumentIndeksEndpointUrl());
+}
 
     private static SagDokumentIndeks sagDokumentIndeks;
 
@@ -134,7 +142,7 @@ public class SagDokumentIndeks {
 
         System.out.println("KLE handlingsfacet: " + ClientProperties.getInstance().getKleHandlingsfacet() +
                 "\n *Klasse UUID: " + facetUuid + "\n *Klassetitel: " + facetKlasseTitel + "\n");
-
+                
         // Now we are ready to import the case
 
         ImporterSagDokumentIndeksInputType importerRequest =
@@ -297,18 +305,26 @@ public class SagDokumentIndeks {
      * @param uuid
      */
     public FremsoegSagDokumentIndeksOutputType fremsoeg(String uuid) {
-        FremsoegSagDokumentIndeksInputType fremsoegRequest = new FremsoegSagDokumentIndeksInputType().withSagUuid(uuid).withFilter(
-                        // The filter allows us to see egenskaber of the case (Sag) which mean we can get the case number below
-                        new FremsoegFilterSagDokumentIndeksInputType().withDokumentVisOrSagVisOrDokumentInkluder(
-                                new SagVisType().withVis(
-                                        SagVisFilterType.EGENSKABER
-                                )
-                        )
-                );
+    FremsoegSagDokumentIndeksInputType fremsoegRequest = new FremsoegSagDokumentIndeksInputType().withSagUuid(uuid).withFilter(
+            // The filter allows us to see egenskaber of the case (Sag) which mean we can get the case number below
+            new FremsoegFilterSagDokumentIndeksInputType().withDokumentVisOrSagVisOrDokumentInkluder(
+                    new SagVisType().withVis(
+                            SagVisFilterType.EGENSKABER
+                    )
+            )
+    );
 
+    System.out.println("Searching for case by UUID...");
+
+    final int maxForsoeg = 10;
+    final long ventetidMs = 1000;
+
+    FremsoegSagDokumentIndeksOutputType fremsoegResponse = null;
+    String sagsNummer = null;
+
+    for (int forsoeg = 1; forsoeg <= maxForsoeg; forsoeg++) {
         Holder<RequestHeaderType> requestHeader = SoapUtils.getRequestHeader();
 
-        FremsoegSagDokumentIndeksOutputType fremsoegResponse;
         try {
             fremsoegResponse = sagDokumentIndeksPort.fremsoeg(requestHeader, fremsoegRequest);
         } catch (SOAPFaultException serviceplatformFault) {
@@ -316,20 +332,59 @@ public class SagDokumentIndeks {
             return null;
         }
 
-        System.out.println("Searching for case by UUID...");
-        logStandardResponse(fremsoegResponse.getStandardRetur());
-        // The case number (Sagsnummer) is only printed if a case is found
-        if(fremsoegResponse.getAntal() != null
-                && fremsoegResponse.getAntal().size() > 0)
-        {
-            // The case number (Sagsnummer) is retrieved from the returned XML
-            String sagsNummer = fremsoegResponse.getSagFiltreretOejebliksbillede().get(0).getRegistrering().get(0).
-                    getAttributListe().getEgenskaber().get(0).getSagsnummer();
-            System.out.println(" *Case Number: " + sagsNummer + "\n");
+        sagsNummer = hentSagsnummer(fremsoegResponse);
+        if (sagsNummer != null) {
+            break;
         }
 
-        return fremsoegResponse;
+        if (forsoeg < maxForsoeg) {
+            try {
+                Thread.sleep(ventetidMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
     }
+
+    logStandardResponse(fremsoegResponse.getStandardRetur());
+
+    if (sagsNummer != null) {
+        System.out.println(" *Case Number: " + sagsNummer + "\n");
+    } else {
+        System.out.println("Could not find case. Have you imported the case?\n");
+    }
+
+    return fremsoegResponse;
+}
+
+private String hentSagsnummer(FremsoegSagDokumentIndeksOutputType response) {
+    if (response == null) {
+        return null;
+    }
+
+    var sager = response.getSagFiltreretOejebliksbillede();
+    if (sager == null || sager.isEmpty()) {
+        return null;
+    }
+
+    var registreringer = sager.get(0).getRegistrering();
+    if (registreringer == null || registreringer.isEmpty()) {
+        return null;
+    }
+
+    var attributListe = registreringer.get(0).getAttributListe();
+    if (attributListe == null) {
+        return null;
+    }
+
+    var egenskaber = attributListe.getEgenskaber();
+    if (egenskaber == null || egenskaber.isEmpty()) {
+        return null;
+    }
+
+    return egenskaber.get(0).getSagsnummer();
+}
 
     /**
      * Removes a case in the SagDokumentIndeks

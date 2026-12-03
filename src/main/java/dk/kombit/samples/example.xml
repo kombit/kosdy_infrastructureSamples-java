@@ -39,7 +39,7 @@
             </wsu:Timestamp>
             <Assertion xmlns="urn:oasis:names:tc:SAML:2.0:assertion" ID="_49903bb6-25a4-4c3f-981b-29a56116d612"
                        IssueInstant="2020-07-02T09:41:59.439Z" Version="2.0">
-                <Issuer Format="urn:oasis:names:tc:SAML:2.0:nameid-format:entity">https://saml.adgangsstyring.eksterntest-stoettesystemerne.dk
+                <Issuer Format="urn:oasis:names:tc:SAML:2.0:nameid-format:entity">https://saml.n2adgangsstyring.eksterntest-stoettesystemerne.dk
                 </Issuer>
                 <Signature xmlns="http://www.w3.org/2000/09/xmldsig#">
                     <SignedInfo>
